@@ -1,11 +1,5 @@
 {
   "C_Cpp.intelliSenseEngine": "default",
-  "idf.openOcdConfigs": [
-    "interface/ftdi/esp32_devkitj_v1.cfg",
-    "target/esp32.cfg"
-  ],
-  "idf.port": "/dev/tty.wchusbserial5AAF2871921",
-  "idf.currentSetup": "/Users/kaka/.espressif/v5.5/esp-idf",
   "idf.customExtraVars": {
     "IDF_TARGET": "esp32p4"
   },

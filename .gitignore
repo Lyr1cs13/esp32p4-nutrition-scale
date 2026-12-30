@@ -27,7 +27,7 @@ work/
 *.a
 !third_party/esp-dl/esp-dl/fbs_loader/lib/esp32p4/libfbs_model.a
 *.out
-*.exe # For any host-side utilities compiled on Windows
+*.exe
 *.pt
 tools/pc_image_probe.py
 
@@ -35,7 +35,7 @@ tools/pc_image_probe.py
 *.bin
 *.elf
 *.map
-flasher_args.json # Generated in build directory
+flasher_args.json
 sdkconfig
 sdkconfig.old
 dependencies.lock
@@ -80,6 +80,14 @@ Desktop.ini
 
 # User-specific configuration files
 *.user
-*.workspace # General workspace files, can be from various tools
+*.workspace
 *.suo       # Visual Studio Solution User Options
-*.sln.docstates # Visual Studio
+*.sln.docstates
+
+# Local device settings
+sdkconfig.*.old
+sdkconfig.local*
+.env
+.env.*
+*.pem
+*.key

@@ -7,6 +7,7 @@
 #include "esp_check.h"
 #include "esp_event.h"
 #include "esp_http_client.h"
+#include "esp_crt_bundle.h"
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_wifi.h"
@@ -25,11 +26,6 @@ static EventGroupHandle_t s_wifi_events;
 static QueueHandle_t s_upload_queue;
 static bool s_started;
 
-typedef struct {
-    char data[1024];
-    size_t length;
-} response_buffer_t;
-
 static void wifi_event_handler(void *arg, esp_event_base_t event_base,
                                int32_t event_id, void *event_data)
 {
@@ -44,20 +40,16 @@ static void wifi_event_handler(void *arg, esp_event_base_t event_base,
         ESP_LOGW(TAG, "Wi-Fi disconnected, reason=%u; reconnecting", (unsigned)event->reason);
         esp_wifi_connect();
     } else if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
-        const ip_event_got_ip_t *event = (const ip_event_got_ip_t *)event_data;
-        ESP_LOGI(TAG, "Wi-Fi connected, ip=" IPSTR, IP2STR(&event->ip_info.ip));
+        ESP_LOGI(TAG, "Wi-Fi connected");
         xEventGroupSetBits(s_wifi_events, WIFI_CONNECTED_BIT);
     }
 }
 
 static esp_err_t init_wifi(void)
 {
-    esp_err_t err = nvs_flash_init();
-    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        ESP_RETURN_ON_ERROR(nvs_flash_erase(), TAG, "failed to erase NVS");
-        err = nvs_flash_init();
-    }
-    ESP_RETURN_ON_ERROR(err, TAG, "failed to initialize NVS");
+    // NVS may also contain settings owned by unrelated components.
+    ESP_RETURN_ON_ERROR(nvs_flash_init(), TAG, "failed to initialize NVS");
+    esp_err_t err;
 
     ESP_RETURN_ON_ERROR(esp_netif_init(), TAG, "failed to initialize esp-netif");
     err = esp_event_loop_create_default();
@@ -87,25 +79,10 @@ static esp_err_t init_wifi(void)
     config.sta.pmf_cfg.capable = true;
     config.sta.pmf_cfg.required = false;
 
-    ESP_LOGI(TAG, "connecting to Wi-Fi SSID: %s", CONFIG_AI_SCALE_CLOUD_WIFI_SSID);
+    ESP_RETURN_ON_ERROR(esp_wifi_set_storage(WIFI_STORAGE_RAM), TAG, "Wi-Fi storage");
     ESP_RETURN_ON_ERROR(esp_wifi_set_mode(WIFI_MODE_STA), TAG, "failed to set STA mode");
     ESP_RETURN_ON_ERROR(esp_wifi_set_config(WIFI_IF_STA, &config), TAG, "failed to set Wi-Fi config");
     return esp_wifi_start();
-}
-
-static esp_err_t http_event_handler(esp_http_client_event_t *event)
-{
-    response_buffer_t *response = (response_buffer_t *)event->user_data;
-    if (event->event_id == HTTP_EVENT_ON_DATA && event->data_len > 0 && response != NULL) {
-        const size_t remaining = sizeof(response->data) - response->length - 1;
-        const size_t copy_len = (size_t)event->data_len < remaining
-                                    ? (size_t)event->data_len
-                                    : remaining;
-        memcpy(response->data + response->length, event->data, copy_len);
-        response->length += copy_len;
-        response->data[response->length] = '\0';
-    }
-    return ESP_OK;
 }
 
 static char *build_json(const cloud_meal_record_t *record)
@@ -159,12 +136,11 @@ static esp_err_t upload_record(const cloud_meal_record_t *record)
         return ESP_ERR_NO_MEM;
     }
 
-    response_buffer_t response = {0};
     esp_http_client_config_t config = {
         .url = url,
         .method = HTTP_METHOD_POST,
-        .event_handler = http_event_handler,
-        .user_data = &response,
+        .crt_bundle_attach = esp_crt_bundle_attach,
+        .disable_auto_redirect = true,
         .timeout_ms = 15000,
     };
     esp_http_client_handle_t client = esp_http_client_init(&config);
@@ -173,17 +149,16 @@ static esp_err_t upload_record(const cloud_meal_record_t *record)
         return ESP_ERR_NO_MEM;
     }
 
-    esp_http_client_set_header(client, "Content-Type", "application/json");
-    esp_http_client_set_post_field(client, json, strlen(json));
-    ESP_LOGI(TAG, "uploading meal: foods=%u, method=%s, energy=%.1f kcal",
-             (unsigned)record->ingredient_count, record->cooking_method,
-             (double)record->cooked_energy_kcal);
-
+    if (esp_http_client_set_header(client, "Content-Type", "application/json") != ESP_OK ||
+        esp_http_client_set_post_field(client, json, strlen(json)) != ESP_OK) {
+        esp_http_client_cleanup(client);
+        cJSON_free(json);
+        return ESP_FAIL;
+    }
     const esp_err_t perform_err = esp_http_client_perform(client);
     const int status = esp_http_client_get_status_code(client);
     if (perform_err == ESP_OK) {
-        ESP_LOGI(TAG, "HTTP status=%d response=%s", status,
-                 response.length > 0 ? response.data : "<empty>");
+        ESP_LOGI(TAG, "HTTP status=%d", status);
     } else {
         ESP_LOGE(TAG, "HTTP request failed: %s", esp_err_to_name(perform_err));
     }
@@ -199,20 +174,19 @@ static esp_err_t upload_record(const cloud_meal_record_t *record)
 static void cloud_upload_task(void *arg)
 {
     (void)arg;
-    esp_err_t err = init_wifi();
-    if (err != ESP_OK) {
-        ESP_LOGE(TAG, "cloud uploader stopped: Wi-Fi init failed: %s", esp_err_to_name(err));
-        vTaskDelete(NULL);
-        return;
-    }
-
+    esp_err_t err;
     cloud_meal_record_t record;
     while (xQueueReceive(s_upload_queue, &record, portMAX_DELAY) == pdTRUE) {
-        while (true) {
-            xEventGroupWaitBits(s_wifi_events, WIFI_CONNECTED_BIT, pdFALSE, pdTRUE, portMAX_DELAY);
-            err = upload_record(&record);
+        for (int attempt = 1; attempt <= CONFIG_AI_SCALE_CLOUD_MAX_ATTEMPTS; ++attempt) {
+            const EventBits_t bits = xEventGroupWaitBits(
+                s_wifi_events, WIFI_CONNECTED_BIT, pdFALSE, pdTRUE, pdMS_TO_TICKS(15000));
+            err = (bits & WIFI_CONNECTED_BIT) ? upload_record(&record) : ESP_ERR_TIMEOUT;
             if (err == ESP_OK) {
                 ESP_LOGI(TAG, "MEAL_UPLOAD_SUCCEEDED");
+                break;
+            }
+            if (attempt == CONFIG_AI_SCALE_CLOUD_MAX_ATTEMPTS) {
+                ESP_LOGE(TAG, "upload attempts exhausted; discarding queued copy");
                 break;
             }
             ESP_LOGW(TAG, "meal upload pending; retrying in %d seconds",
@@ -228,20 +202,35 @@ esp_err_t cloud_upload_start(void)
     if (s_started) {
         return ESP_OK;
     }
-    if (strlen(CONFIG_AI_SCALE_CLOUD_WIFI_SSID) == 0) {
+    const char *url = CONFIG_AI_SCALE_CLOUD_RECORD_URL;
+    if (strlen(CONFIG_AI_SCALE_CLOUD_WIFI_SSID) == 0 ||
+        strlen(CONFIG_AI_SCALE_CLOUD_WIFI_SSID) >= sizeof(((wifi_config_t *)0)->sta.ssid) ||
+        strlen(CONFIG_AI_SCALE_CLOUD_WIFI_PASSWORD) >= sizeof(((wifi_config_t *)0)->sta.password) ||
+        CONFIG_AI_SCALE_CLOUD_USER_ID <= 0 || strncmp(url, "https://", 8) != 0 ||
+        url[8] == '\0' || url[8] == '/' || strpbrk(url, "?#@ \t\r\n") != NULL ||
+        strlen(url) + sizeof("?user_id=2147483647") > 256) {
         return ESP_ERR_INVALID_ARG;
     }
 
     s_wifi_events = xEventGroupCreate();
     s_upload_queue = xQueueCreate(5, sizeof(cloud_meal_record_t));
-    if (s_wifi_events == NULL || s_upload_queue == NULL) {
-        return ESP_ERR_NO_MEM;
+    esp_err_t err = ESP_ERR_NO_MEM;
+    if (s_wifi_events != NULL && s_upload_queue != NULL) {
+        err = init_wifi();
+        if (err == ESP_OK) {
+            if (xTaskCreate(cloud_upload_task, "cloud_upload", 8192, NULL, 3, NULL) == pdPASS) {
+                s_started = true;
+                return ESP_OK;
+            }
+            err = ESP_ERR_NO_MEM;
+        }
     }
-    if (xTaskCreate(cloud_upload_task, "cloud_upload", 8192, NULL, 3, NULL) != pdPASS) {
-        return ESP_ERR_NO_MEM;
+    if (s_upload_queue != NULL) {
+        vQueueDelete(s_upload_queue);
+        s_upload_queue = NULL;
     }
-    s_started = true;
-    return ESP_OK;
+    // Keep the event group alive for any registered Wi-Fi handlers.
+    return err;
 }
 
 bool cloud_upload_submit(const cloud_meal_record_t *record)

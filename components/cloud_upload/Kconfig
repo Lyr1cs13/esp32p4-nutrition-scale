@@ -2,26 +2,29 @@ menu "AI Scale Cloud Upload"
 
     config AI_SCALE_CLOUD_UPLOAD_ENABLED
         bool "Enable meal record cloud upload"
-        default y
+        default n
+        depends on MBEDTLS_CERTIFICATE_BUNDLE
+        help
+            Opt in only for your own HTTPS endpoint. Keep sdkconfig private.
 
     if AI_SCALE_CLOUD_UPLOAD_ENABLED
 
         config AI_SCALE_CLOUD_WIFI_SSID
             string "Wi-Fi SSID"
-            default "LYY"
+            default ""
 
         config AI_SCALE_CLOUD_WIFI_PASSWORD
             string "Wi-Fi password"
-            default "wccc9556"
+            default ""
 
         config AI_SCALE_CLOUD_RECORD_URL
             string "Meal record API URL"
-            default "http://106.53.198.194/api/v1/weigh-in/record"
+            default ""
 
         config AI_SCALE_CLOUD_USER_ID
-            int "Cloud user ID"
-            range 1 2147483647
-            default 15
+            int "Cloud user ID (0 disables upload)"
+            range 0 2147483647
+            default 0
 
         config AI_SCALE_CLOUD_COOKING_TIME_MINUTES
             int "Default cooking time in minutes"
@@ -32,6 +35,11 @@ menu "AI Scale Cloud Upload"
             int "Retry interval after upload failure"
             range 2 300
             default 10
+
+        config AI_SCALE_CLOUD_MAX_ATTEMPTS
+            int "Maximum attempts per meal"
+            range 1 10
+            default 3
 
     endif
 

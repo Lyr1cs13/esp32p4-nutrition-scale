@@ -1,215 +1,78 @@
-# AI-Scale-OH
+![膳衡智枢概念图，摄像头与秤盘配合，屏上显示 300 克](docs/scale.svg)
 
-基于ESP32-P4的端云协同智能营养秤工程。项目在同一块ESP32-P4上完成摄像头食材识别、HX711称重、触控屏交互、NutriCook营养推理、餐食记录管理，并通过板载ESP32-C6将完整营养结果上传云端。
+# 膳衡智枢 · ESP32-P4 智能营养秤
 
-## 功能流程
+**物联网大赛作品**　[English](docs/README.en.md) · [电脑演示](#先在电脑上算一餐) · [硬件与烧录](docs/hardware.md) · [系统设计](docs/system.md) · [上传协议](docs/cloud.md) · [授权范围](NOTICE.md)
 
-```text
-HX711真实称重触发
-  -> 摄像头采集
-  -> YOLO食材识别
-  -> 触控屏选择烹饪方式
-  -> NutriCook端侧营养模型推理
-  -> 屏幕显示热量、成品重量和主要营养结果
-  -> 秤面归零后通过ESP32-C6异步上云
+往秤上放一块牛肉，再加一颗土豆。秤盘知道增加了多少克，摄像头识别新放入的食材，触屏让人选择做法。ESP32-P4 在本地完成识别和营养估算，取走整餐后才结束这条记录。**默认离线运行。**
+
+## 先在电脑上算一餐
+
+只需 Python 3.10+ 和支持 C++17 的 `g++`，也可用环境变量 `CXX` 指定 `clang++`。不需要接秤、装 ESP-IDF 或下载额外权重。
+
+```sh
+git clone https://github.com/Lyr1cs13/esp32p4-nutrition-scale.git
+cd esp32p4-nutrition-scale
+python tools/replay.py beef:180 potato:120 --method steam
 ```
 
-主要功能：
+[演示程序](tools/replay.py)把仓库中的 11 份 LightGBM 模型打包，编译[固件使用的同一份 C++ 推理代码](components/nutrition_model/src/nutricook_inference.cpp)，输出两组 JSON。`raw` 使用每百克成分表，`steam` 走烹饪模型。它从已知食材与克重开始，不模拟摄像头或称重传感器。
 
-- MIPI-CSI摄像头与ESP-DL YOLO模型识别食材类别。
-- HX711获取实际重量，支持增重、减重和清空。
-- 减重时按完整已放食材项匹配移除，避免把所有食材克数按比例错误缩小。
-- 480x640触控屏提供三页交互：称重信息、烹饪方式、营养结果。
-- NutriCook在端侧输出成品重量、热量和11项完整营养数据。
-- 营养模型使用离线二进制树表，避免启动时全量扫描文本模型。
-- 本地维护餐食生命周期，保留最近5次餐食记录。
-- 云上传在独立FreeRTOS任务中执行，不阻塞称重、触控或模型推理。
+![180 克牛肉和 120 克土豆。生食估算 300 克、305.64 千卡，蒸制估算 284.08 克、321.92 千卡。每行单独定标。](docs/meal.svg)
 
-## 硬件与环境
+**为什么重量下降，估算热量却升高？** 成品重量、蛋白质、脂肪和碳水化合物分别由独立模型估算。程序再按 `4 × 蛋白质 + 9 × 脂肪 + 4 × 碳水化合物` 计算千卡。模型没有质量或能量守恒约束。图中差值体现两条估算路径的差异，不能据此推断蒸制增加了食物的热量。
 
-硬件：
+[重画上图](tools/plot_meal.py) · [31 种食材与做法](docs/system.md#食材和做法) · [查看测试](tests/test_replay.py)
 
-- 主控：ESP32-P4，32MB Flash，32MB PSRAM。
-- 显示：ST7701 MIPI-DSI 480x640触控屏，CST816S触控控制器。
-- 摄像头：当前配置支持SC2336和OV5647自动检测。
-- 称重：HX711，默认`DOUT=GPIO22`、`SCK=GPIO23`。
-- 联网：板载ESP32-C6，通过SDIO运行ESP-Hosted协处理器固件。
+## 从一次增重到一条餐食记录
 
-软件：
+```mermaid
+flowchart LR
+    W["HX711 · 重量变化"] --> S{"稳定后判断"}
+    S -->|增重| C["相机 + ESP-DL YOLO"]
+    S -->|减重| R["匹配已放入的食材"]
+    C --> M["本餐食材和克重"]
+    R --> M
+    M --> U["LVGL · 选择做法"]
+    U --> N["NutriCook · 11 项输出"]
+    N --> D["触屏结果和本地记录"]
+    S -->|归零| F["结束当前餐食"]
+    D --> F
+    F -. 已启用且已有结果 .-> Q["队列 → ESP32-C6 → HTTPS"]
+```
 
-- ESP-IDF v5.5.x，推荐v5.5.4。
-- 首次构建需要联网访问Espressif组件服务。
-- 仓库已包含`third_party/esp-dl/`、`models/food_yolo.espdl`、NutriCook模型和分区表。
-- 不需要从本地其他目录复制ESP-DL或模型文件。
+| 设计问题 | 工程处理 | 从哪里读代码 |
+| --- | --- | --- |
+| 画面里不止一种食材，重量归谁？ | 稳定增重触发识别，把此次重量变化归到新食材。减重按已记录项匹配。 | [称重](components/perception/src/perception_camera.c) · [食材账本](components/perception/src/food_yolo.cpp) |
+| 选完做法又加了食材怎么办？ | 更新当前餐的版本和推理输入，归零后再结算。最近 5 条记录保存在内存中。 | [餐食状态与界面](components/nutrition_ui/src/nutrition_app.cpp) |
+| 为什么启动时不解析文本模型？ | 构建时生成二进制树表，推理时映射节点、阈值与叶值。 | [打包工具](tools/pack_nutricook_models.py) · [推理实现](components/nutrition_model) |
+| 断网会卡住秤吗？ | 联网独立处理，队列满时立即返回。默认每餐最多尝试 3 次，失败会丢弃上传副本。 | [上传任务](components/cloud_upload/src/cloud_upload.c) |
 
-## 获取与构建
+## 在板端运行
 
-```powershell
-git clone https://github.com/Lyr1cs13/ESP32-P4_AI_Scale.git
-cd ESP32-P4_AI_Scale
+参考硬件为 ESP32-P4、32 MB Flash、32 MB PSRAM、HX711、MIPI-CSI 摄像头和 480 × 640 触控屏。板载 ESP32-C6 通过 SDIO 联网。先核对[接线、板卡差异与标定](docs/hardware.md)，再在 ESP-IDF 5.5.x 环境中运行以下命令。将 `COM7` 换成开发板实际串口。
+
+```sh
 idf.py set-target esp32p4
+idf.py menuconfig
 idf.py build
 idf.py -p COM7 flash monitor
 ```
 
-如果`idf.py`无法识别，请打开ESP-IDF PowerShell，或先导出你本机ESP-IDF环境。不同电脑安装路径不同，不要照搬示例绝对路径。
+| 选择的模式 | 可以观察什么 |
+| --- | --- |
+| Display and nutrition only | 串口输入 `beef:180,potato:120`，触屏选择蒸制，查看结果后输入 `clear`。 |
+| Perception only | 空秤去皮，再逐样放入食材，观察稳定克重和识别日志。 |
+| Full AI scale（默认） | 从实物称重、识别到触屏选做法和结算。云上传需[另行配置](docs/cloud.md)。 |
 
-## 默认配置
+## 开放范围与验证
 
-默认运行模式为完整工程：
-
-```text
-CONFIG_AI_SCALE_RUN_MODE_FULL=y
+```sh
+python -m unittest discover -s tests -v
+python tools/plot_meal.py
 ```
 
-默认云端配置：
+电脑端测试覆盖 8 种做法、异常输入、损坏的模型包、Flash 分区布局、上传字段和离线默认值。**本次整理未编译整套 ESP-IDF 固件，也没有重新上板、连接云服务或评估识别精度。** 示例是软件输出，训练侧使用合成数据。项目用于教学和竞赛展示，不能替代实物营养测定。
 
-```text
-Wi-Fi SSID: LYY
-Wi-Fi password: wccc9556
-Record URL: http://106.53.198.194/api/v1/weigh-in/record
-User ID: 15
-```
-
-最终请求地址由程序自动拼接：
-
-```text
-POST http://106.53.198.194/api/v1/weigh-in/record?user_id=15
-```
-
-如需修改热点、接口或用户ID：
-
-```powershell
-idf.py menuconfig
-```
-
-进入：
-
-```text
-AI Scale Cloud Upload
-```
-
-## 三种运行模式
-
-在`idf.py menuconfig`中进入：
-
-```text
-AI Scale Run Mode
-  Application run mode
-```
-
-| 模式 | 用途 | 跑通标志 |
-|---|---|---|
-| `Full AI scale` | 完整单板运行 | 放入食材后屏幕刷新食材和重量，选择烹饪方式后显示营养结果，清空秤面后上云 |
-| `Perception only` | 只验证摄像头、HX711和YOLO | 串口出现摄像头、HX711和YOLO任务日志，放入食材后输出类别和重量 |
-| `Display and nutrition only` | 只验证屏幕和NutriCook | 三页UI可操作，串口输入食材后显示营养结果 |
-
-## 使用流程
-
-1. 空秤启动，等待HX711去皮完成。
-2. 逐个放入食材，等待重量稳定和识别结果刷新。
-3. 第一页查看食材类别、各自重量和总重量。
-4. 第二页选择烹饪方式，包括“不烹饪”。
-5. 第三页查看热量、成品重量和主要营养结果。
-6. 归零前如果继续增重、减重或重新选择烹饪方式，会覆盖当前餐食记录。
-7. 秤面清空到0g后，本次餐食正式结束并进入云上传队列。
-8. 下一次增重会创建新的独立餐食记录。
-
-只有已经完成营养推理的餐食，才会在归零时上云。
-
-## 串口模拟输入
-
-`Display and nutrition only`和`Full AI scale`都保留串口输入。摄像头或HX711仍在工作时可能覆盖串口模拟数据，因此纯串口测试推荐使用`Display and nutrition only`。
-
-示例：
-
-```text
-beef:180,potato:120
-fish:200,ginger:10,garlic:8
-tofu:150,cabbage:100
-```
-
-模拟秤面归零：
-
-```text
-clear
-```
-
-或：
-
-```text
-0
-```
-
-## 云端数据
-
-设备上传JSON字段：
-
-```text
-ingredients
-raw_weights_g
-cooking_method
-cooked_weight_g
-cooked_energy_kcal
-cooked_protein_g
-cooked_fat_g
-cooked_carbohydrate_g
-cooked_sodium_mg
-cooked_cholesterol_mg
-cooked_vitamin_c_mg
-cooked_calcium_mg
-cooked_iron_mg
-cooked_potassium_mg
-cooking_time_minutes
-```
-
-烹饪方式枚举：
-
-```text
-raw
-boil
-braise
-deep_fry
-pan_fry
-roast
-steam
-stir_fry
-```
-
-HTTP 2xx表示上传成功；失败时当前记录保留在队列中，并按配置间隔重试。
-
-## 工程结构
-
-```text
-main/                         应用入口与运行模式选择
-components/board_display/     MIPI-DSI显示、触摸和板级驱动
-components/perception/        摄像头、HX711、YOLO和感知桥接
-components/nutrition_ui/      三页UI、餐食状态机和串口输入
-components/nutrition_model/   NutriCook推理与二进制树表
-components/cloud_upload/      ESP32-C6联网、JSON和HTTP上传队列
-components/example_video_common/ 摄像头初始化公共逻辑
-third_party/esp-dl/           工程内ESP-DL依赖
-models/food_yolo.espdl        食材识别模型
-nutricook/                    NutriCook原始模型和训练侧资料
-tools/                        模型打包与辅助脚本
-docs/                         项目架构图
-```
-
-## 性能配置
-
-- ESP32-P4运行在360MHz，32MB PSRAM运行在200MHz。
-- Flash使用80MHz QIO。
-- YOLO推理任务固定在CPU1，LVGL和称重任务固定在CPU0。
-- LVGL状态轮询周期为50ms。
-- HX711采用2次平均、20ms轮询和500ms触发冷却，稳定判定保留两次窗口。
-- NutriCook使用二进制树表映射，不改变模型参数和数值精度。
-
-## 迁移与排错
-
-- 不要复制其他电脑的`build/`、`sdkconfig`、`managed_components/`目录。
-- 换电脑后从源码重新执行`idf.py set-target esp32p4`和`idf.py build`。
-- 如果工程移动后出现CMake旧路径错误，删除本工程`build/`后重新构建。
-- 如果首次构建无法下载组件，检查是否能访问`components.espressif.com`。
-- 如果摄像头初始化失败，检查MIPI-CSI排线方向、传感器型号和SCCB配置。
-- 如果触控无响应，确认CST816S初始化日志和触摸I2C地址。
-- 如果云上传持续失败，先看HTTP状态码和服务器响应，不要只依据Wi-Fi已连接判断成功。
+- [系统设计与可编辑原图](docs/system.md) · [移植与故障定位](docs/hardware.md) · [如何贡献](CONTRIBUTING.md)
+- 项目原创程序代码按 [AGPL-3.0-only](LICENSE) 开放。第三方组件、模型、字体与参赛材料详见 [NOTICE](NOTICE.md)。

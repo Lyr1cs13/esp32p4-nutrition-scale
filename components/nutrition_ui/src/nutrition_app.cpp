@@ -10,6 +10,7 @@
 #include "lvgl.h"
 
 #include <ctype.h>
+#include <cmath>
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -216,8 +217,11 @@ bool parse_ingredient_line(char *line, IngredientState *out)
             return false;
         }
 
-        const float weight = strtof(sep, nullptr);
-        if (weight <= 0.0f || parsed.count >= nutricook::kMaxIngredientsPerDish) {
+        char *end = nullptr;
+        const float weight = strtof(sep, &end);
+        if (end == sep) return false;
+        while (*end == ' ' || *end == '\t') ++end;
+        if (*end != '\0' || !std::isfinite(weight) || weight <= 0.0f || parsed.count >= nutricook::kMaxIngredientsPerDish) {
             return false;
         }
         parsed.items[parsed.count++] = {ingredient, weight};
@@ -411,6 +415,7 @@ void serial_input_task(void *)
     ESP_LOGI(TAG, "serial input format: chicken:150,potato:120,carrot:60");
     char buffer[kInputBufferSize] = {};
     size_t len = 0;
+    bool overflow = false;
     while (true) {
         const int ch = getchar();
         if (ch == EOF) {
@@ -418,6 +423,12 @@ void serial_input_task(void *)
             continue;
         }
         if (ch == '\r' || ch == '\n') {
+            if (overflow) {
+                ESP_LOGW(TAG, "discarded oversized input");
+                len = 0;
+                overflow = false;
+                continue;
+            }
             if (len > 0) {
                 buffer[len] = '\0';
                 char command[kInputBufferSize] = {};
@@ -451,6 +462,8 @@ void serial_input_task(void *)
             }
         } else if (len + 1 < sizeof(buffer)) {
             buffer[len++] = static_cast<char>(ch);
+        } else {
+            overflow = true;
         }
     }
 }
@@ -1057,7 +1070,7 @@ extern "C" bool nutrition_update_ingredients_from_names(const char *const names[
 
     IngredientState parsed = {};
     for (size_t i = 0; i < count; ++i) {
-        if (names[i] == nullptr || weights_g[i] <= 0.0f) {
+        if (names[i] == nullptr || !std::isfinite(weights_g[i]) || weights_g[i] <= 0.0f) {
             return false;
         }
 
@@ -1067,8 +1080,8 @@ extern "C" bool nutrition_update_ingredients_from_names(const char *const names[
 
         nutricook::Ingredient ingredient = nutricook::Ingredient::Apple;
         if (!ingredient_from_name(name, &ingredient)) {
-            ESP_LOGW(TAG, "unsupported perception ingredient '%s'; fallback to apple for UI/model update", name);
-            ingredient = nutricook::Ingredient::Apple;
+            ESP_LOGW(TAG, "unsupported ingredient; ignoring entire update");
+            return false;
         }
 
         parsed.items[parsed.count++] = {ingredient, weights_g[i]};

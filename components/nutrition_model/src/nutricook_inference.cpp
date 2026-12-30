@@ -1,7 +1,11 @@
-﻿#include "nutricook_inference.hpp"
+#include "nutricook_inference.hpp"
 
+#ifdef NUTRICOOK_HOST
+#include "host.hpp"
+#else
 #include "esp_log.h"
 #include "esp_timer.h"
+#endif
 #include "nutricook_raw_table.hpp"
 
 #include <math.h>
@@ -33,8 +37,13 @@ struct BinaryModelView {
     BinaryTreeView trees[512];
 };
 
+#ifdef NUTRICOOK_HOST
+#define nutricook_models_bin_start (host_model.data())
+#define nutricook_models_bin_end (host_model.data() + host_model.size())
+#else
 extern const uint8_t nutricook_models_bin_start[] asm("_binary_nutricook_models_bin_start");
 extern const uint8_t nutricook_models_bin_end[] asm("_binary_nutricook_models_bin_end");
+#endif
 
 BinaryModelView g_models[nutricook::kOutputCount] = {};
 bool g_models_mapped = false;
@@ -189,7 +198,7 @@ bool ensure_models_mapped()
     const int64_t start_us = esp_timer_get_time();
     const uint8_t *base = nutricook_models_bin_start;
     const uint8_t *end = nutricook_models_bin_end;
-    if (end <= base + 8 || read_u32(base) != kBinaryMagic) {
+    if (static_cast<size_t>(end - base) < 8 + nutricook::kOutputCount * sizeof(BinaryModelHeader) || read_u32(base) != kBinaryMagic) {
         ESP_LOGE(TAG, "bad packed model blob");
         return false;
     }
@@ -218,9 +227,10 @@ bool ensure_models_mapped()
 float eval_tree(const BinaryTreeView &tree, const float features[nutricook::kFeatureCount])
 {
     int node = 0;
-    while (node >= 0 && node < static_cast<int>(tree.internal_count)) {
+    for (int depth = 0; depth < tree.internal_count && node >= 0 && node < tree.internal_count; ++depth) {
         const uint16_t index = static_cast<uint16_t>(node);
         const uint8_t feature = tree.split_feature[index];
+        if (feature >= nutricook::kFeatureCount) return NAN;
         const float threshold = float_value(tree.threshold, index);
         const int16_t next = features[feature] <= threshold ? child_value(tree.left_child, index) : child_value(tree.right_child, index);
         if (next < 0) {
@@ -272,7 +282,7 @@ bool predict_raw(const nutricook::IngredientWeight *items, size_t item_count, nu
     for (size_t i = 0; i < item_count; ++i) {
         const int ingredient_index = static_cast<int>(items[i].ingredient);
         const float weight = items[i].raw_weight_g;
-        if (ingredient_index < 0 || ingredient_index >= static_cast<int>(nutricook::Ingredient::Count) || weight < 0.0f) {
+        if (ingredient_index < 0 || ingredient_index >= static_cast<int>(nutricook::Ingredient::Count) || !isfinite(weight) || weight <= 0.0f) {
             return false;
         }
 
@@ -308,7 +318,7 @@ bool build_features(const IngredientWeight *items,
 
     for (size_t i = 0; i < item_count; ++i) {
         const int ingredient_index = static_cast<int>(items[i].ingredient);
-        if (ingredient_index < 0 || ingredient_index >= static_cast<int>(Ingredient::Count) || items[i].raw_weight_g < 0.0f) {
+        if (ingredient_index < 0 || ingredient_index >= static_cast<int>(Ingredient::Count) || !isfinite(items[i].raw_weight_g) || items[i].raw_weight_g <= 0.0f) {
             return false;
         }
 

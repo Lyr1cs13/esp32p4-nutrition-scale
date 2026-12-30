@@ -23,12 +23,20 @@
 #include "nutrition_app.h"
 #include "ai_scale_perception.h"
 
-static const char *TAG = "dsi-example";
+static const char *TAG = "nutrition_scale";
+
+#if CONFIG_AI_SCALE_CLOUD_UPLOAD_ENABLED
+_Static_assert(NUTRITION_MAX_MEAL_INGREDIENTS <= CLOUD_UPLOAD_MAX_INGREDIENTS, "meal capacity mismatch");
+_Static_assert(NUTRITION_OUTPUT_COUNT == 11, "update meal field mapping");
 
 static void meal_finalized_for_cloud(const nutrition_finalized_meal_t *meal,
                                      void *user_ctx)
 {
     (void)user_ctx;
+    if (!meal || meal->ingredient_count > CLOUD_UPLOAD_MAX_INGREDIENTS) {
+        ESP_LOGE(TAG, "invalid meal");
+        return;
+    }
     cloud_meal_record_t record = {0};
     record.ingredient_count = meal->ingredient_count;
     for (size_t i = 0; i < meal->ingredient_count; ++i) {
@@ -54,6 +62,8 @@ static void meal_finalized_for_cloud(const nutrition_finalized_meal_t *meal,
     }
 }
 
+#endif
+
 static void start_cloud_upload_or_warn(void)
 {
 #if CONFIG_AI_SCALE_CLOUD_UPLOAD_ENABLED
@@ -65,7 +75,7 @@ static void start_cloud_upload_or_warn(void)
         ESP_LOGE(TAG, "cloud uploader disabled at runtime: %s", esp_err_to_name(err));
     }
 #else
-    ESP_LOGW(TAG, "cloud uploader disabled by configuration");
+    ESP_LOGI(TAG, "offline mode");
 #endif
 }
 

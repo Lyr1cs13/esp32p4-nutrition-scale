@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 410">
+<title>Beef 180 g and potato 120 g, raw and steamed predictions. Independent scales per row.</title>
+<rect width="1080" height="410" rx="18" fill="#f2f6f2"/>
+<g fill="#163736" font-family="Segoe UI,Arial,sans-serif">
+<text x="38" y="49" font-size="25" font-weight="bold">Beef 180 g + potato 120 g</text>
+<text x="38" y="80" font-size="17">NutriCook   /   Host replay   /   Each row has its own scale</text>
+<g font-size="18" font-weight="bold">
+<circle cx="758" cy="53" r="7" fill="#86aca4"/><text x="774" y="60">Raw</text>
+<circle cx="900" cy="53" r="7" fill="#147162"/><text x="916" y="60">Steamed</text></g>
+<text x="38" y="140" font-size="20">Mass (g)</text>
+<rect x="250" y="122" width="434.00" height="10" rx="5" fill="#86aca4"/>
+<text x="827" y="141" font-size="20" text-anchor="end">300.00</text>
+<rect x="250" y="136" width="410.97" height="10" rx="5" fill="#147162"/>
+<text x="993" y="141" font-size="20" text-anchor="end">284.08</text>
+<text x="38" y="196" font-size="20">Energy (kcal)</text>
+<rect x="250" y="178" width="412.05" height="10" rx="5" fill="#86aca4"/>
+<text x="827" y="197" font-size="20" text-anchor="end">305.64</text>
+<rect x="250" y="192" width="434.00" height="10" rx="5" fill="#147162"/>
+<text x="993" y="197" font-size="20" text-anchor="end">321.92</text>
+<text x="38" y="252" font-size="20">Protein (g)</text>
+<rect x="250" y="234" width="434.00" height="10" rx="5" fill="#86aca4"/>
+<text x="827" y="253" font-size="20" text-anchor="end">38.22</text>
+<rect x="250" y="248" width="389.61" height="10" rx="5" fill="#147162"/>
+<text x="993" y="253" font-size="20" text-anchor="end">34.31</text>
+<text x="38" y="308" font-size="20">Fat (g)</text>
+<rect x="250" y="290" width="371.59" height="10" rx="5" fill="#86aca4"/>
+<text x="827" y="309" font-size="20" text-anchor="end">7.80</text>
+<rect x="250" y="304" width="434.00" height="10" rx="5" fill="#147162"/>
+<text x="993" y="309" font-size="20" text-anchor="end">9.11</text>
+<text x="38" y="364" font-size="20">Carbohydrate (g)</text>
+<rect x="250" y="346" width="348.90" height="10" rx="5" fill="#86aca4"/>
+<text x="827" y="365" font-size="20" text-anchor="end">20.64</text>
+<rect x="250" y="360" width="434.00" height="10" rx="5" fill="#147162"/>
+<text x="993" y="365" font-size="20" text-anchor="end">25.67</text>
+</g></svg>
