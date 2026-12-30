@@ -1,14 +1,14 @@
-![膳衡智枢概念图，摄像头与秤盘配合，屏上显示 300 克](docs/scale.svg)
-
 # 膳衡智枢 · ESP32-P4 智能营养秤
 
-**物联网大赛作品**　[English](docs/README.en.md) · [电脑演示](#先在电脑上算一餐) · [硬件与烧录](docs/hardware.md) · [系统设计](docs/system.md) · [上传协议](docs/cloud.md) · [授权范围](NOTICE.md)
+[English](docs/README.en.md) · [系统设计](docs/system.md) · [硬件与烧录](docs/hardware.md) · [上传协议](docs/cloud.md) · [许可](NOTICE.md)
 
-往秤上放一块牛肉，再加一颗土豆。秤盘知道增加了多少克，摄像头识别新放入的食材，触屏让人选择做法。ESP32-P4 在本地完成识别和营养估算，取走整餐后才结束这条记录。**默认离线运行。**
+![营养秤设计示意图。摄像头朝向秤盘，屏幕显示 300 克。](docs/scale.svg)
 
-## 先在电脑上算一餐
+HX711 测量总重，摄像头识别新放入的食材。先放 180 g 牛肉，再放土豆，读数稳定在 300 g 时，系统把新增的 120 g 记到土豆名下。用户在触屏选择做法后，ESP32-P4 在本地估算成品重量和营养成分。
 
-只需 Python 3.10+ 和支持 C++17 的 `g++`，也可用环境变量 `CXX` 指定 `clang++`。不需要接秤、装 ESP-IDF 或下载额外权重。
+## 桌面复现
+
+安装 Python 3.10 或更高版本和支持 C++17 的 `g++`。如用 `clang++`，将环境变量 `CXX` 设为编译器路径。
 
 ```sh
 git clone https://github.com/Lyr1cs13/esp32p4-nutrition-scale.git
@@ -16,37 +16,31 @@ cd esp32p4-nutrition-scale
 python tools/replay.py beef:180 potato:120 --method steam
 ```
 
-[演示程序](tools/replay.py)把仓库中的 11 份 LightGBM 模型打包，编译[固件使用的同一份 C++ 推理代码](components/nutrition_model/src/nutricook_inference.cpp)，输出两组 JSON。`raw` 使用每百克成分表，`steam` 走烹饪模型。它从已知食材与克重开始，不模拟摄像头或称重传感器。
+[演示程序](tools/replay.py)打包 11 份 LightGBM 模型，编译[固件使用的同一份 C++ 推理代码](components/nutrition_model/src/nutricook_inference.cpp)，输出两组 JSON。`raw` 使用每百克成分表，`steam` 使用蒸制模型。示例直接输入食材和克重，跳过相机与称重传感器。
 
-![180 克牛肉和 120 克土豆。生食估算 300 克、305.64 千卡，蒸制估算 284.08 克、321.92 千卡。每行单独定标。](docs/meal.svg)
+<picture>
+  <source media="(max-width: 620px)" srcset="docs/meal-mobile.svg">
+  <img src="docs/meal.svg" width="100%" alt="180 克牛肉和 120 克土豆。生食估算 300 克、305.64 千卡，蒸制估算 284.08 克、321.92 千卡。每行单独定标。">
+</picture>
 
-**为什么重量下降，估算热量却升高？** 成品重量、蛋白质、脂肪和碳水化合物分别由独立模型估算。程序再按 `4 × 蛋白质 + 9 × 脂肪 + 4 × 碳水化合物` 计算千卡。模型没有质量或能量守恒约束。图中差值体现两条估算路径的差异，不能据此推断蒸制增加了食物的热量。
+**图 1　同一份食材的两种估算。** 蒸制模型给出的重量低了 15.92 g，热量却高了 16.28 kcal。脂肪和碳水化合物的估算值分别增加 1.31 g 和 5.03 g，抵消了蛋白质减少 3.91 g 的影响。图中数值保留两位小数。
 
-[重画上图](tools/plot_meal.py) · [31 种食材与做法](docs/system.md#食材和做法) · [查看测试](tests/test_replay.py)
+程序按每克蛋白质、脂肪和碳水化合物分别折算 4、9 和 4 kcal。各成分由独立模型预测，没有能量守恒约束。两组结果的差值不能解释为蒸制使食物增加了热量。
 
-## 从一次增重到一条餐食记录
+[绘图代码](tools/plot_meal.py) · [食材和做法](docs/system.md#食材和做法) · [回放测试](tests/test_replay.py)
 
-```mermaid
-flowchart LR
-    W["HX711 · 重量变化"] --> S{"稳定后判断"}
-    S -->|增重| C["相机 + ESP-DL YOLO"]
-    S -->|减重| R["匹配已放入的食材"]
-    C --> M["本餐食材和克重"]
-    R --> M
-    M --> U["LVGL · 选择做法"]
-    U --> N["NutriCook · 11 项输出"]
-    N --> D["触屏结果和本地记录"]
-    S -->|归零| F["结束当前餐食"]
-    D --> F
-    F -. 已启用且已有结果 .-> Q["队列 → ESP32-C6 → HTTPS"]
-```
+## 称重与识别
 
-| 设计问题 | 工程处理 | 从哪里读代码 |
-| --- | --- | --- |
-| 画面里不止一种食材，重量归谁？ | 稳定增重触发识别，把此次重量变化归到新食材。减重按已记录项匹配。 | [称重](components/perception/src/perception_camera.c) · [食材账本](components/perception/src/food_yolo.cpp) |
-| 选完做法又加了食材怎么办？ | 更新当前餐的版本和推理输入，归零后再结算。最近 5 条记录保存在内存中。 | [餐食状态与界面](components/nutrition_ui/src/nutrition_app.cpp) |
-| 为什么启动时不解析文本模型？ | 构建时生成二进制树表，推理时映射节点、阈值与叶值。 | [打包工具](tools/pack_nutricook_models.py) · [推理实现](components/nutrition_model) |
-| 断网会卡住秤吗？ | 联网独立处理，队列满时立即返回。默认每餐最多尝试 3 次，失败会丢弃上传副本。 | [上传任务](components/cloud_upload/src/cloud_upload.c) |
+![稳定增重触发识别，减重时匹配已放入的食材。触屏选择做法后推理，秤盘归零后结束本餐。](docs/pipeline.svg)
+
+**图 2　餐食记录的更新。** 两份重量相近的食材同时取走一部分时，单凭总重无法确定分别取走多少。实际使用时逐份放入，整份取走。
+
+| 模块 | 实现 |
+| --- | --- |
+| [称重](components/perception/src/perception_camera.c)与[识别](components/perception/src/food_yolo.cpp) | 稳定增重触发相机识别。减重时，程序比较已放入食材的重量组合。 |
+| [触屏](components/nutrition_ui/src/nutrition_app.cpp) | 食材改变时更新本餐记录和模型输入。内存保留最近 5 条记录。 |
+| [模型打包](tools/pack_nutricook_models.py)与[推理](components/nutrition_model) | 构建时将树模型转成二进制表。推理时直接读取节点、阈值和叶值。 |
+| [上传](components/cloud_upload/src/cloud_upload.c) | 默认关闭。启用后，已结算的餐食进入独立队列。队列满时跳过上传，称重继续。 |
 
 ## 在板端运行
 
@@ -72,7 +66,7 @@ python -m unittest discover -s tests -v
 python tools/plot_meal.py
 ```
 
-电脑端测试覆盖 8 种做法、异常输入、损坏的模型包、Flash 分区布局、上传字段和离线默认值。**本次整理未编译整套 ESP-IDF 固件，也没有重新上板、连接云服务或评估识别精度。** 示例是软件输出，训练侧使用合成数据。项目用于教学和竞赛展示，不能替代实物营养测定。
+桌面测试覆盖 8 种做法、异常输入、模型包损坏、Flash 分区布局、上传字段和离线默认值。当前版本尚未完整编译 ESP-IDF 固件或验证板端与云端联调。营养模型的训练使用合成数据，示例只能验证计算过程。
 
 - [系统设计与可编辑原图](docs/system.md) · [移植与故障定位](docs/hardware.md) · [如何贡献](CONTRIBUTING.md)
-- 项目原创程序代码按 [AGPL-3.0-only](LICENSE) 开放。第三方组件、模型、字体与参赛材料详见 [NOTICE](NOTICE.md)。
+- 项目原创程序代码按 [AGPL-3.0-only](LICENSE) 开放。第三方组件、模型、字体与项目资料详见 [NOTICE](NOTICE.md)。

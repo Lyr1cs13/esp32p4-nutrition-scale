@@ -1,12 +1,12 @@
-![Concept illustration of the ESP32-P4 nutrition scale](scale.svg)
-
 # Nutrition Scale · ESP32-P4
 
 [中文](../README.md) · [System design](system.md) · [Hardware](hardware.md) · [Upload contract](cloud.md) · [Licensing](../NOTICE.md)
 
-This IoT competition project combines an HX711 load cell interface with a MIPI camera. The scale tracks changes in mass as ingredients are added or removed. A local ESP-DL detector identifies food, and the touchscreen lets the user select a cooking method. The board can estimate nutrition with cloud upload disabled, the default for new builds.
+![Concept illustration of the ESP32-P4 nutrition scale](scale.svg)
 
-## Try a meal on your computer
+The scale combines an HX711 load cell interface with a MIPI camera. The scale tracks changes in mass as ingredients are added or removed. A local ESP-DL detector identifies food, and the touchscreen lets the user select a cooking method. The board can estimate nutrition with cloud upload disabled, the default for new builds.
+
+## Run the host example
 
 Install Python 3.10+ and a C++17 compiler. Set `CXX` if the executable is not named `g++`. Run these commands from the repository root.
 
@@ -17,11 +17,18 @@ python -m unittest discover -s tests -v
 
 The script packs the eleven models in this repository into a temporary file and compiles the [firmware inference code](../components/nutrition_model/src/nutricook_inference.cpp). The host adapter supplies a clock, logging and access to the packed model. No image or load cell is involved.
 
-![Mass and nutrition estimated by the host demo. Each row is scaled separately.](meal.svg)
+<picture>
+  <source media="(max-width: 620px)" srcset="meal-mobile.svg">
+  <img src="meal.svg" width="100%" alt="Mass and nutrition estimated by the host demo. Each row is scaled separately.">
+</picture>
 
-A raw meal uses a per-100-gram table. For cooked food, separate regression models estimate mass and nutrients. Energy is recomputed from protein, fat and carbohydrate using factors of 4, 9 and 4 kcal/g. The model can predict an increase in energy after steaming because these estimates do not enforce conservation. These examples are for engineering demonstrations and do not establish nutritional accuracy.
+**Figure 1.** The model predicts 15.92 g less mass and 16.28 kcal more energy for the same ingredients. A raw meal uses a per-100-gram table. For cooked food, separate regression models estimate mass and nutrients. Energy is recomputed from protein, fat and carbohydrate using factors of 4, 9 and 4 kcal/g. The model can predict an increase in energy after steaming because these estimates do not enforce conservation. These examples are for engineering demonstrations and do not establish nutritional accuracy.
 
 ## On the device
+
+![Weight changes update the ingredient list before the user chooses a cooking method.](pipeline.svg)
+
+**Figure 2.** Add one item at a time and remove whole portions. The load cell measures total mass. It cannot distinguish two similar portions by weight alone.
 
 Use ESP-IDF 5.5.x with an ESP32-P4 board, 32 MB flash and 32 MB PSRAM. Check [the board wiring](hardware.md) before flashing. Replace `COM7` with your serial port.
 

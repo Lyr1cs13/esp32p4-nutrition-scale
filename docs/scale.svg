@@ -10,11 +10,11 @@
 <rect x="610" width="590" height="440" fill="url(#grid)"/>
 <g font-family="Inter,Segoe UI,Arial,sans-serif" fill="#f8fff6">
   <path d="M54 56h36" stroke="#e8fb93" stroke-width="4"/>
-  <text x="106" y="62" fill="#ccede3" font-size="17" font-weight="600" letter-spacing="3">ESP32-P4   /   EDGE AI</text>
+  <text x="106" y="62" fill="#ccede3" font-size="17" font-weight="600" letter-spacing="3">ESP32-P4</text>
   <text x="51" y="157" font-size="68" font-weight="700" letter-spacing="-2">Nutrition Scale</text>
   <text x="55" y="211" font-size="30" font-weight="500" fill="#e8fb93" letter-spacing="4">膳衡智枢</text>
   <path d="M56 264H558" stroke="#52817b"/>
-  <g font-size="16" fill="#9dcfc1" letter-spacing="2"><text x="56" y="309">01  SENSE</text><text x="242" y="309">02  INFER</text><text x="433" y="309">03  SERVE</text></g>
+  <g font-size="19" fill="#9dcfc1" letter-spacing="2"><text x="56" y="309">SENSORS</text><text x="242" y="309">MODELS</text><text x="433" y="309">OUTPUT</text></g>
   <g font-size="22" font-weight="600"><text x="56" y="350">HX711</text><text x="242" y="350">ESP-DL</text><text x="433" y="350">LVGL</text></g>
   <g font-size="18" fill="#c8e2db"><text x="56" y="380">MIPI-CSI</text><text x="242" y="380">NutriCook</text><text x="433" y="380">HTTPS opt-in</text></g>
   <g transform="translate(890 224)">
