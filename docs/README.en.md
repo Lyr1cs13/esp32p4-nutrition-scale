@@ -1,4 +1,4 @@
-# Nutrition Scale · ESP32-P4
+# ESP32-P4 Nutrition Scale
 
 [中文](../README.md) · [System design](system.md) · [Hardware](hardware.md) · [Upload contract](cloud.md) · [Licensing](../NOTICE.md)
 
@@ -29,6 +29,17 @@ The script packs the eleven models in this repository into a temporary file and 
 ![Weight changes update the ingredient list before the user chooses a cooking method.](pipeline.svg)
 
 **Figure 2.** Add one item at a time and remove whole portions. The load cell measures total mass. It cannot distinguish two similar portions by weight alone.
+
+## Nutrition model
+
+<picture>
+  <source media="(max-width: 640px)" srcset="nutrition-mobile.svg">
+  <img src="nutrition.svg" width="100%" alt="A 41-element vector feeds the cooked-food models. Both paths calculate energy from macronutrients.">
+</picture>
+
+**Figure 3.** Each coloured cell represents one feature slot. Beef and potato fill the first two mass slots. The other two contain zeros. The raw path uses a food table. The cooked path uses 11 LightGBM regressors. Both calculate energy from grams of protein (P), fat (F) and carbohydrate (C).
+
+## Build and flash
 
 Use ESP-IDF 5.5.x with an ESP32-P4 board, 32 MB flash and 32 MB PSRAM. Check [the board wiring](hardware.md) before flashing. Replace `COM7` with your serial port.
 

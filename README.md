@@ -1,4 +1,4 @@
-# 膳衡智枢 · ESP32-P4 智能营养秤
+# ESP32-P4 营养秤
 
 [English](docs/README.en.md) · [系统设计](docs/system.md) · [硬件与烧录](docs/hardware.md) · [上传协议](docs/cloud.md) · [许可](NOTICE.md)
 
@@ -41,6 +41,17 @@ python tools/replay.py beef:180 potato:120 --method steam
 | [触屏](components/nutrition_ui/src/nutrition_app.cpp) | 食材改变时更新本餐记录和模型输入。内存保留最近 5 条记录。 |
 | [模型打包](tools/pack_nutricook_models.py)与[推理](components/nutrition_model) | 构建时将树模型转成二进制表。推理时直接读取节点、阈值和叶值。 |
 | [上传](components/cloud_upload/src/cloud_upload.c) | 默认关闭。启用后，已结算的餐食进入独立队列。队列满时跳过上传，称重继续。 |
+
+## 营养估算
+
+<picture>
+  <source media="(max-width: 640px)" srcset="docs/nutrition-mobile.svg">
+  <img src="docs/nutrition.svg" width="100%" alt="熟食路径将食材与做法编码为 41 个特征。生食查表与熟食回归均用三大营养素折算热量。">
+</picture>
+
+**图 3　从食材到热量。** (a) 每个色块表示一个输入位置。牛肉和土豆各占一个食材标记，重量依次填入前两个重量槽，剩余两槽填零。(b) 生食按每百克成分表累加，熟食用 11 个独立的 LightGBM 回归模型估算。两条路径都用蛋白质、脂肪和碳水化合物的克数（P、F、C）重新计算热量。
+
+[输入顺序与编码](docs/system.md#从-41-个输入到-11-个输出) · [成分表](components/nutrition_model/src/nutricook_raw_table.hpp) · [推理代码](components/nutrition_model/src/nutricook_inference.cpp)
 
 ## 在板端运行
 

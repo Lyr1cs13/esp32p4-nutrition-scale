@@ -5,7 +5,7 @@
         <mxCell id="0"/>
         <mxCell id="1" parent="0"/>
 
-        <mxCell id="title" value="膳衡智枢：基于ESP32-P4的端云协同智能营养感知系统" style="text;html=1;align=center;verticalAlign=middle;fontSize=26;fontStyle=1;fontColor=#172033;whiteSpace=wrap;" vertex="1" parent="1">
+        <mxCell id="title" value="ESP32-P4 营养秤系统架构" style="text;html=1;align=center;verticalAlign=middle;fontSize=26;fontStyle=1;fontColor=#172033;whiteSpace=wrap;" vertex="1" parent="1">
           <mxGeometry x="180" y="15" width="1270" height="45" as="geometry"/>
         </mxCell>
         <mxCell id="legend" value="实线：业务数据流　　虚线：服务调用/依赖　　端侧实时闭环优先，云端负责记录沉淀与长期规划" style="text;html=1;align=center;verticalAlign=middle;fontSize=12;fontColor=#5B6475;whiteSpace=wrap;" vertex="1" parent="1">
